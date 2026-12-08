@@ -1,3 +1,4 @@
+# Trains one VAE per configuration and writes its metrics to results/mnist or results/synth.
 import argparse
 import json
 import math
@@ -30,6 +31,7 @@ def decode(model, z, batch=4096):
     return torch.cat([model.decode(z[s:s + batch].float()) for s in range(0, z.shape[0], batch)])
 
 
+# Hole fraction of Setting A with the same N and the trained VAE's average posterior variances.
 def setting_a_reference(n, sig2, seed):
     k = len(sig2)
     mu = cv.setting_a_means(n, k, torch.sqrt(sig2), seed)
@@ -37,6 +39,7 @@ def setting_a_reference(n, sig2, seed):
     return cv.hole_fraction(cv.log_ratio(z, mu, sig2), TAU)
 
 
+# Metrics shared by the MNIST and synthetic runs.
 def evaluate(model, x, mu, var, sx, seed):
     n, k = mu.shape
     out, zp, logr = cv.coverage_stats(mu, var, TAU, M_PRIOR, M_PRIOR, seed)
@@ -51,6 +54,7 @@ def evaluate(model, x, mu, var, sx, seed):
     return out, zp, logr
 
 
+# r(z) at the same prior draws, built from held-out codes and from an equally sized subset of training codes.
 def heldout_check(model, zp, mu, var, x_held, seed):
     n = mu.shape[0]
     nh = min(n, x_held.shape[0])
@@ -62,6 +66,7 @@ def heldout_check(model, zp, mu, var, x_held, seed):
             "corr_logr": float(np.corrcoef(lr_tr.numpy(), lr_he.numpy())[0, 1])}
 
 
+# Largest class probability for each decoded image.
 @torch.no_grad()
 def classifier_conf(clf, xd):
     return torch.cat([torch.softmax(clf(xd[s:s + 4096]), 1).max(1).values for s in range(0, xd.shape[0], 4096)])
@@ -79,6 +84,7 @@ def run_mnist(k, n, beta, seed, steps, clf, xtr, ytr, xte, force=False):
     mu, var = vae.encode(model, x)
     out, zp, logr = evaluate(model, x, mu, var, MNIST_SX, seed)
     out["heldout"] = heldout_check(model, zp, mu, var, xte, seed)
+    # Classifier confidence on decoded prior draws, split by whether the draw is in a hole.
     xd = decode(model, zp)
     conf = classifier_conf(clf, xd).double()
     hole = logr < math.log(TAU)
@@ -89,6 +95,7 @@ def run_mnist(k, n, beta, seed, steps, clf, xtr, ytr, xte, force=False):
     out.update({"beta": beta, "seed": seed, "time": time.time() - t0})
     os.makedirs(os.path.dirname(path), exist_ok=True)
     arrays = dict(logr=logr.float().numpy(), conf=conf.float().numpy())
+    # Only the run shown in the MNIST map figure stores its coverage map.
     if dict(k=k, n=n, beta=beta, seed=seed) == MNIST_MAP:
         arrays.update(mnist_map(mu, var, y))
     np.savez_compressed(path.replace(".json", ".npz"), **arrays)
@@ -97,6 +104,7 @@ def run_mnist(k, n, beta, seed, steps, clf, xtr, ytr, xte, force=False):
     print(name, {kk: round(out[kk], 4) for kk in ("H", "kl_p_q", "kl_q_p", "mi", "rec")}, out["active"], f"{out['time']:.0f}s", flush=True)
 
 
+# Coverage map and the median code of each digit.
 def mnist_map(mu, var, y):
     medians = torch.stack([mu[y == d].median(0).values for d in range(10)])
     return dict(map=cv.ratio_map(mu, var, res=MNIST_MAP_RES), digit_medians=medians.numpy())
@@ -114,6 +122,7 @@ def run_synth(sep, n, k, beta, seed, steps, force=False):
     mu, var = vae.encode(model, x)
     out, zp, logr = evaluate(model, x, mu, var, SYN_SX, seed)
     xd = decode(model, zp).double().numpy()
+    # A decoded draw is off the data when its true density is below the first percentile of fresh data.
     thr = np.quantile(vae.clusters_logpdf(xh.numpy(), sep, SYN_SPREAD), 0.01)
     off = vae.clusters_logpdf(xd, sep, SYN_SPREAD) < thr
     hole = (logr < math.log(TAU)).numpy()
@@ -129,6 +138,7 @@ def run_synth(sep, n, k, beta, seed, steps, force=False):
     print(name, {kk: round(out[kk], 4) for kk in ("H", "off_data", "kl_p_q", "kl_q_p", "mi")}, f"{out['time']:.0f}s", flush=True)
 
 
+# Configurations of each sweep; every one is run for every seed.
 SWEEPS = {
     "mnist_k": [dict(k=k, n=60000, beta=1.0) for k in (2, 3, 4, 6, 8, 16, 32)],
     "mnist_n": [dict(k=k, n=n, beta=1.0) for k in (2, 4) for n in (500, 2000, 6000, 20000, 60000)],

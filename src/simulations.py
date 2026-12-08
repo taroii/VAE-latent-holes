@@ -1,3 +1,4 @@
+# Simulations of Settings A and B: Figure 1, Tables 1 to 3, and the numbers quoted with them.
 import json
 import os
 
@@ -18,6 +19,7 @@ NS = [30, 100, 300, 1000, 3000, 10000, 30000]
 FIG1_SEED = 7
 
 
+# Hole fraction averaged over independent draws of the means.
 def simulate_h(setting, n, k=2, tau=TAU, sets=12, m=3000):
     h = 0.0
     for seed in range(sets):
@@ -30,6 +32,7 @@ def simulate_h(setting, n, k=2, tau=TAU, sets=12, m=3000):
     return h / sets
 
 
+# Everything here uses one numpy stream, so changing sets, m or NS changes every later draw.
 def figure1_data(sets=8, m=6000, m_limit=400000):
     rng = np.random.default_rng(FIG1_SEED)
     var = torch.full((2,), SIGMA ** 2)
@@ -76,6 +79,7 @@ def figure1(data, maps, name):
         fg.save(fig, name)
 
 
+# Monte Carlo second moment of one kernel term against the closed form of Proposition 1.
 def check_prop1(n_draws=4_000_000, seed=0):
     rng = np.random.default_rng(seed)
     rows = []
@@ -90,6 +94,7 @@ def check_prop1(n_draws=4_000_000, seed=0):
     return rows
 
 
+# Monte Carlo mean and variance of one kernel term against Proposition 2.
 def check_prop2(n_draws=4_000_000, seed=0):
     rng = np.random.default_rng(seed)
     rows = []
@@ -103,12 +108,14 @@ def check_prop2(n_draws=4_000_000, seed=0):
     return rows
 
 
+# Table 1, plus one row at tau = 0.1.
 def eq5_table():
     cases = [(k, n, TAU) for k, n in [(2, 100), (2, 1000), (4, 1000), (4, 10000), (8, 1000), (8, 10000)]] + [(8, 10000, 0.1)]
     return [{"k": k, "N": n, "tau": tau, "simulated": simulate_h("A", n, k, tau), "eq5": cv.eq5_iso(n, k, SIGMA, tau)}
             for k, n, tau in cases]
 
 
+# Settings A and B at small N, where both have many holes.
 def calibration(n=30, sets=400):
     return {"N": n, "sets": sets, "setting_a": simulate_h("A", n, sets=sets), "setting_b": simulate_h("B", n, sets=sets)}
 

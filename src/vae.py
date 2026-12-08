@@ -1,3 +1,4 @@
+# Data, models and training. Run as a module to train the MNIST classifier.
 import argparse
 import math
 import os
@@ -20,10 +21,12 @@ def mnist(train=True):
     return x, ds.targets.clone()
 
 
+# Indices of a seeded random subset.
 def subset(total, n, seed):
     return torch.randperm(total, generator=torch.Generator().manual_seed(seed))[:n]
 
 
+# Synthetic data: c Gaussian clusters on a circle of radius sep.
 def clusters(n, sep, spread, seed, c=3):
     rng = np.random.default_rng(seed)
     lab = rng.integers(0, c, n)
@@ -31,6 +34,7 @@ def clusters(n, sep, spread, seed, c=3):
     return torch.tensor(x, dtype=torch.float32)
 
 
+# Log density of that mixture.
 def clusters_logpdf(x, sep, spread, c=3):
     x = np.asarray(x, dtype=np.float64)
     m = cluster_centers(sep, c)
@@ -71,6 +75,7 @@ class VAE(nn.Module):
         return self.decode(z), mu, logvar
 
 
+# Per-example reconstruction loss (Gaussian decoder with fixed standard deviation sx) and KL term, in nats.
 def vae_terms(model, x, sx):
     xh, mu, logvar = model(x)
     rec = ((x - xh) ** 2).sum(1) / (2 * sx ** 2)
@@ -109,6 +114,7 @@ def device():
     return torch.device("cpu")
 
 
+# Fixed number of steps, minibatches drawn with replacement, cosine learning-rate schedule.
 def train_vae(x, k, beta=1.0, sx=0.2, steps=20000, batch=128, lr=1e-3, seed=0, hidden=(512, 256), sigmoid=True, dev=None):
     dev = dev or device()
     set_seed(seed)
@@ -131,6 +137,7 @@ def train_vae(x, k, beta=1.0, sx=0.2, steps=20000, batch=128, lr=1e-3, seed=0, h
     return model.cpu()
 
 
+# Posterior means and variances for every input.
 @torch.no_grad()
 def encode(model, x, batch=4096):
     mus, vs = [], []
@@ -141,6 +148,7 @@ def encode(model, x, batch=4096):
     return torch.cat(mus).double(), torch.cat(vs).double()
 
 
+# Encoder noise is seeded inside fork_rng so the global generator is left untouched.
 @torch.no_grad()
 def reconstruction_loss(model, x, sx, batch=4096):
     rec = []

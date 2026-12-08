@@ -1,3 +1,4 @@
+# Draws Figures 2 to 7 and writes results/summary.json and results/paper_numbers.md from the per-run files.
 import glob
 import json
 import os
@@ -28,6 +29,7 @@ GRAY = "#8a8a8a"
 K_SHADES = {2: "#84b9f3", 3: BLUE, 4: "#0e3d7e"}
 CMAP = LinearSegmentedColormap.from_list("cov", ["#ffffff", "#cce3fd", "#84b9f3", "#338ced", "#1757ac", "#0e3d7e"])
 
+# Runs are grouped by GROUP and the MEAN fields are averaged over seeds.
 GROUP = ("k", "N", "beta", "sep")
 MEAN = ("H", "setting_a_reference", "eq5", "excess", "kl_q_p", "kl_p_q", "mi", "rec", "active", "sigma_mean",
         "conf_in", "conf_out", "conf_data", "off_data", "off_in", "off_out",
@@ -64,6 +66,7 @@ def save(fig, name):
     plt.close(fig)
 
 
+# One flat row per run, with derived quantities. Confidences over fewer than MIN_DRAWS draws are dropped.
 def flat(r):
     h, ref, eq5, sig = r["H"], r["setting_a_reference"], r["eq5"], r["sigma_j"]
     out = {a: r[a] for a in ("k", "N", "beta", "seed", "kl_q_p", "kl_p_q", "mi", "rec", "active")}
@@ -87,10 +90,12 @@ def load(kind):
     return rows
 
 
+# Rows matching every key=value given.
 def pick(rows, **where):
     return [r for r in rows if all(abs(r[a] - b) < 1e-9 for a, b in where.items())]
 
 
+# Mean over seeds against xkey, with a band from the smallest to the largest seed.
 def line(ax, rows, xkey, key, color, label=None, ls="-", marker="o", **where):
     sel = pick(rows, **where)
     xs = sorted({r[xkey] for r in sel})
@@ -121,6 +126,7 @@ def panel_labels(axes):
         ax.set_title(f"({letter})", loc="left", fontweight="bold", fontsize=FONT)
 
 
+# Map of log10 r(z) with the hole boundary r = TAU in orange.
 def coverage_map(ax, log_r, lim=LIM, lw=1.5):
     g = np.linspace(-lim, lim, log_r.shape[0])
     log10_r = log_r / np.log(10)
@@ -197,6 +203,7 @@ def fig_separation(synth, name, seps=(0, 2, 3)):
 def fig_confidence(mnist, name):
     fig, axes = plt.subplots(1, 2, figsize=(WIDTH, 3.6), layout="constrained")
     ax = axes[0]
+    # Mean confidence in bins of log10 r, pooled over seeds.
     edges = np.arange(-10, 1.6, 0.5)
     for k, color in K_SHADES.items():
         runs = [np.load(os.path.join(RESULTS, "mnist", f"k{k}_n60000_b1_s{s}.npz")) for s in (0, 1, 2)]
@@ -254,6 +261,7 @@ def fig_mnist_map(name):
     save(fig, name)
 
 
+# Seed averages for every configuration, plus the extremes over seeds that the paper quotes.
 def summary(mnist, synth):
     out = {}
     for kind, rows in (("mnist", mnist), ("synth", synth)):
@@ -278,6 +286,7 @@ def summary(mnist, synth):
     return out
 
 
+# Markdown helpers for paper_numbers.md.
 def pc(x, d=1):
     return "–" if x is None else f"{100 * x:.{d}f}%"
 
@@ -300,14 +309,17 @@ def claims(rows):
                  [[q, paper, repo, "" if ok else "**DIFFERS**"] for q, paper, repo, ok in rows])
 
 
+# True when every value, scaled and rounded to d decimals, equals the number printed in the paper.
 def rounds(values, paper, scale=100, d=0):
     return all(round(scale * v, d) == p for v, p in zip(values, paper))
 
 
+# True when every rounded value lies in the range printed in the paper.
 def within(values, lo, hi, scale=100, d=0):
     return all(lo <= round(scale * v, d) <= hi for v in values)
 
 
+# Each numbers_* function returns one section: the data table and the paper's claims checked against it.
 def numbers_simulations(sim):
     f1, cal, ch = sim["figure1"], sim["calibration"], sim["chebyshev"]
     eq5 = {(r["k"], r["N"], r["tau"]): r for r in sim["eq5_table"]}
@@ -454,6 +466,7 @@ def beta_table(rows):
                    num(100 * r["excess"]), num(r["rec"]), num(r["sigma_mean"], 3), num(r["active"])] for r in rows])
 
 
+# Values at the two ends of the beta sweep.
 def ends(b, key, fmt=num, **kw):
     return f"{fmt(b[0.5][key], **kw)} to {fmt(b[32][key], **kw)}"
 
