@@ -1,3 +1,6 @@
-.vscode/ 
-results/
+.vscode/
+__pycache__/
 data/
+notes/
+results/
+.DS_Store

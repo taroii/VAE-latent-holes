@@ -8,6 +8,8 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
+from .coverage import cluster_centers
+
 DATA_DIR = os.environ.get("HOLES_DATA", "data")
 
 
@@ -18,20 +20,15 @@ def mnist(train=True):
     return x, ds.targets.clone()
 
 
-def subset(x, n, seed):
-    return x[torch.randperm(x.shape[0], generator=torch.Generator().manual_seed(seed))[:n]]
-
-
-def cluster_centers(sep, c=3):
-    ang = np.pi / 2 + 2 * np.pi * np.arange(c) / c
-    return np.stack([sep * np.cos(ang), sep * np.sin(ang)], 1)
+def subset(total, n, seed):
+    return torch.randperm(total, generator=torch.Generator().manual_seed(seed))[:n]
 
 
 def clusters(n, sep, spread, seed, c=3):
     rng = np.random.default_rng(seed)
     lab = rng.integers(0, c, n)
     x = cluster_centers(sep, c)[lab] + spread * rng.standard_normal((n, 2))
-    return torch.tensor(x, dtype=torch.float32), torch.tensor(lab)
+    return torch.tensor(x, dtype=torch.float32)
 
 
 def clusters_logpdf(x, sep, spread, c=3):
@@ -145,15 +142,13 @@ def encode(model, x, batch=4096):
 
 
 @torch.no_grad()
-def elbo_terms(model, x, sx, batch=4096):
-    r, k = [], []
+def reconstruction_loss(model, x, sx, batch=4096):
+    rec = []
     with torch.random.fork_rng(devices=[]):
         torch.manual_seed(0)
         for s in range(0, x.shape[0], batch):
-            rec, kl = vae_terms(model, x[s:s + batch], sx)
-            r.append(rec)
-            k.append(kl)
-    return float(torch.cat(r).mean()), float(torch.cat(k).mean())
+            rec.append(vae_terms(model, x[s:s + batch], sx)[0])
+    return float(torch.cat(rec).mean())
 
 
 def train_classifier(epochs=4, seed=0):

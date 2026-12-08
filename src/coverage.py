@@ -39,6 +39,12 @@ def log_ratio(z, mu, var):
     return log_qagg(z, mu, var) - log_prior(z)
 
 
+def ratio_map(mu, var, lim=3.2, res=241):
+    g = np.linspace(-lim, lim, res)
+    gx, gy = np.meshgrid(g, g)
+    return log_ratio(np.stack([gx.ravel(), gy.ravel()], 1), mu, var).reshape(res, res).numpy().astype(np.float32)
+
+
 def sample_prior(m, k, seed):
     g = torch.Generator().manual_seed(seed)
     return torch.randn(m, k, generator=g, dtype=torch.float64)
@@ -62,7 +68,7 @@ def mean_kl_to_prior(mu, var):
     return float((0.5 * (mu ** 2 + var - 1 - torch.log(var))).sum(1).mean())
 
 
-def coverage_stats(mu, var, taus=(0.5, 0.1), m_prior=20000, m_agg=20000, seed=0):
+def coverage_stats(mu, var, tau, m_prior=20000, m_agg=20000, seed=0):
     mu = as_tensor(mu)
     k = mu.shape[1]
     zp = sample_prior(m_prior, k, seed)
@@ -71,26 +77,24 @@ def coverage_stats(mu, var, taus=(0.5, 0.1), m_prior=20000, m_agg=20000, seed=0)
     logr_q = log_ratio(zq, mu, var)
     avg_kl = mean_kl_to_prior(mu, var)
     kl_qp = float(logr_q.mean())
-    out = {
-        "kl_p_q": float(-logr_p.mean()),
-        "kl_q_p": kl_qp,
-        "avg_kl": avg_kl,
-        "mi": avg_kl - kl_qp,
-        "log_n": math.log(mu.shape[0]),
-    }
-    for t in taus:
-        out[f"H_{t}"] = hole_fraction(logr_p, t)
+    out = {"H": hole_fraction(logr_p, tau), "kl_p_q": float(-logr_p.mean()), "kl_q_p": kl_qp, "mi": avg_kl - kl_qp}
     return out, zp, logr_p
 
 
-def log_A_diag(z, sig2):
+def log_n_over_neff(z, sig2):
     z = np.asarray(z, dtype=np.float64)
     sig2 = np.asarray(sig2, dtype=np.float64)
     return (-0.5 * np.log(sig2 * (2 - sig2)) + z ** 2 * (1 - sig2) / (2 - sig2)).sum(1)
 
 
-def gamma_hole_prob(n_train, logA, tau):
-    am1 = np.expm1(np.asarray(logA, dtype=np.float64))
+def log_n_over_neff_iso(k, sigma, grid):
+    u = stats.chi2.ppf((np.arange(grid) + 0.5) / grid, k)
+    s2 = sigma ** 2
+    return -0.5 * k * np.log(s2 * (2 - s2)) + u * (1 - s2) / (2 - s2)
+
+
+def gamma_hole_prob(n_train, log_a, tau):
+    am1 = np.expm1(np.asarray(log_a, dtype=np.float64))
     with np.errstate(divide="ignore", over="ignore"):
         n = np.where(am1 > 0, n_train / np.maximum(am1, 1e-300), np.inf)
     p = np.zeros_like(n)
@@ -99,49 +103,52 @@ def gamma_hole_prob(n_train, logA, tau):
     return p
 
 
-def predicted_H_iso(n_train, k, sigma, tau, grid=20000):
-    s = stats.chi2.ppf((np.arange(grid) + 0.5) / grid, k)
-    s2 = sigma ** 2
-    logA = -0.5 * k * np.log(s2 * (2 - s2)) + s * (1 - s2) / (2 - s2)
-    return float(gamma_hole_prob(n_train, logA, tau).mean())
+def eq5_iso(n_train, k, sigma, tau, grid=20000):
+    return float(gamma_hole_prob(n_train, log_n_over_neff_iso(k, sigma, grid), tau).mean())
 
 
-def predicted_H_diag(n_train, sig2, tau, m=20000, seed=0):
+def eq5_diag(n_train, sig2, tau, m=20000, seed=0):
     sig2 = np.clip(np.asarray(sig2, dtype=np.float64), 1e-8, 1.0)
     z = np.random.default_rng(seed).standard_normal((m, len(sig2)))
-    return float(gamma_hole_prob(n_train, log_A_diag(z, sig2), tau).mean())
+    return float(gamma_hole_prob(n_train, log_n_over_neff(z, sig2), tau).mean())
 
 
-def A_iso(z, sigma):
-    z = np.atleast_1d(np.asarray(z, dtype=np.float64))
-    return float(np.exp(log_A_diag(z[None], np.full(len(z), sigma ** 2))[0]))
+def chebyshev_bound(n_train, k, sigma, tau, grid=20000):
+    inv_neff = np.exp(log_n_over_neff_iso(k, sigma, grid)) / n_train
+    return float(np.minimum(1.0, inv_neff / (1 - tau) ** 2).mean())
 
 
-def random_means(n, k, sigma, seed):
+def setting_a_means(n, k, sigma, seed):
     g = torch.Generator().manual_seed(seed)
     sd = torch.sqrt(torch.clamp(1 - as_tensor(sigma) ** 2, min=0.0))
     return torch.randn(n, k, generator=g, dtype=torch.float64) * sd
 
 
-def cluster_centers(c, k, radius):
+def cluster_centers(radius, c=3):
     ang = np.pi / 2 + 2 * np.pi * np.arange(c) / c
-    m = np.zeros((c, k))
-    m[:, 0] = radius * np.cos(ang)
-    m[:, 1] = radius * np.sin(ang)
-    return m
+    return np.stack([radius * np.cos(ang), radius * np.sin(ang)], 1)
 
 
-def clustered_means(n, centers, spread, seed):
+def setting_b_means(n, centers, spread, seed):
     g = torch.Generator().manual_seed(seed)
     centers = as_tensor(centers)
     idx = torch.randint(0, centers.shape[0], (n,), generator=g)
     return centers[idx] + spread * torch.randn(n, centers.shape[1], generator=g, dtype=torch.float64)
 
 
-def structural_floor(centers, spread, sigma, tau, m=200000, seed=0):
-    centers = as_tensor(centers)
-    k = centers.shape[1]
-    z = sample_prior(m, k, seed)
-    v = torch.full((k,), spread ** 2 + sigma ** 2, dtype=torch.float64)
-    logr = log_qagg(z, centers, v, chunk=8192) - log_prior(z)
-    return hole_fraction(logr, tau)
+def prop2_moments(z, centers, spread, sigma):
+    z = np.asarray(z, dtype=np.float64)
+    k = len(z)
+
+    def g(v):
+        v = spread ** 2 + v
+        return np.mean((2 * np.pi * v) ** (-k / 2) * np.exp(-((z - centers) ** 2).sum(1) / (2 * v)))
+
+    p = (2 * np.pi) ** (-k / 2) * np.exp(-(z ** 2).sum() / 2)
+    r_inf = g(sigma ** 2) / p
+    return float(r_inf), float(g(sigma ** 2 / 2) / ((4 * np.pi * sigma ** 2) ** (k / 2) * p ** 2) - r_inf ** 2)
+
+
+def structural_limit(z, centers, spread, sigma, tau):
+    v = torch.full((centers.shape[1],), spread ** 2 + sigma ** 2, dtype=torch.float64)
+    return hole_fraction(log_ratio(z, centers, v), tau)
