@@ -329,8 +329,8 @@ def numbers_simulations(sim):
         ("Eq. (5) against simulation at τ = 0.1, k = 8, N = 10000", "45% against 25%",
          f"{pc(strict['eq5'])} against {pc(strict['simulated'])}", rounds([strict["eq5"], strict["simulated"]], [45, 25])),
         (f"N = {cal['N']}, {cal['sets']} sets: H in Setting B, H in Setting A, excess, limit", "64.0%, 27.5%, 36.5 points, 61.9%",
-         f"{pc(cal['setting_b'])}, {pc(cal['setting_a'])}, {100 * excess:.1f} points, {pc(cal['limit'])}",
-         rounds([cal["setting_b"], cal["setting_a"], excess, cal["limit"]], [64.0, 27.5, 36.5, 61.9], d=1)),
+         f"{pc(cal['setting_b'])}, {pc(cal['setting_a'])}, {100 * excess:.1f} points, {pc(f1['limit'])}",
+         rounds([cal["setting_b"], cal["setting_a"], excess, f1["limit"]], [64.0, 27.5, 36.5, 61.9], d=1)),
         ("Chebyshev bound of Appendix B and simulated H (k = 2, σ = 0.3, N = 100)", "0.56 against 0.09",
          f"{ch['bound']:.2f} against {ch['simulated']:.2f}", rounds([ch["bound"], ch["simulated"]], [56, 9])),
     ]

@@ -109,9 +109,8 @@ def eq5_table():
             for k, n, tau in cases]
 
 
-def calibration(n=30, sets=400, m_limit=400000):
-    return {"N": n, "sets": sets, "setting_a": simulate_h("A", n, sets=sets), "setting_b": simulate_h("B", n, sets=sets),
-            "limit": cv.structural_limit(cv.sample_prior(m_limit, 2, 0), CENTERS, SPREAD, SIGMA, TAU)}
+def calibration(n=30, sets=400):
+    return {"N": n, "sets": sets, "setting_a": simulate_h("A", n, sets=sets), "setting_b": simulate_h("B", n, sets=sets)}
 
 
 def chebyshev(n=100, k=2):
